@@ -1,6 +1,6 @@
 {
   "name": "@athenna/view",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "The Athenna template engine. Built on top of Edge.js.",
   "license": "MIT",
   "author": "João Lenon <lenon@athenna.io>",
@@ -60,6 +60,8 @@
     "#tests": "./tests/index.js"
   },
   "dependencies": {
+    "acorn": "^8.15.0",
+    "edge-lexer": "^6.0.3",
     "edge.js": "^6.3.0"
   },
   "devDependencies": {
