@@ -7,10 +7,10 @@
  * file that was distributed with this source code.
  */
 
-import { Edge } from 'edge.js'
 import { debug } from '#src/debug'
 import { Config } from '@athenna/config'
 import { resolve, isAbsolute } from 'node:path'
+import { ViewEdge } from '#src/views/ViewEdge'
 import { SafeTemplate } from '#src/views/SafeTemplate'
 import type { TagContract } from '#src/types/TagContract'
 import { Is, File, Path, Macroable } from '@athenna/common'
@@ -23,15 +23,20 @@ export class ViewImpl extends Macroable {
   /**
    * Edge instance that is handling all the views.
    */
-  public edge: Edge
+  public edge: ViewEdge
 
   public constructor() {
     super()
-    this.edge = Edge.create(Config.get('view.edge', {}))
+    this.edge = new ViewEdge(Config.get('view.edge', {}))
   }
 
   /**
    * Render some view with optional data included.
+   *
+   * The name is `disk::path`, or only `path` for the default disk, and it
+   * stays inside of the disk: one that starts at the root or that has a `.`
+   * or `..` part is not found. Use "renderRawByPath" to render a file by its
+   * path.
    *
    * @example
    * ```ts
@@ -404,9 +409,7 @@ export class ViewImpl extends Macroable {
    */
   public hasViewDisk(name: string): boolean {
     try {
-      const path = this.edge.loader.makePath(name)
-
-      this.edge.loader.resolve(path)
+      this.edge.loader.resolve(this.edge.pathOf(name))
 
       return true
     } catch (_err) {
