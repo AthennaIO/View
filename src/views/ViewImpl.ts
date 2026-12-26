@@ -11,8 +11,10 @@ import { Edge } from 'edge.js'
 import { debug } from '#src/debug'
 import { Config } from '@athenna/config'
 import { resolve, isAbsolute } from 'node:path'
+import { SafeTemplate } from '#src/views/SafeTemplate'
 import type { TagContract } from '#src/types/TagContract'
 import { Is, File, Path, Macroable } from '@athenna/common'
+import { SafeTemplateException } from '#src/exceptions/SafeTemplateException'
 import { EmptyComponentException } from '#src/exceptions/EmptyComponentException'
 import { NotFoundComponentException } from '#src/exceptions/NotFoundComponentException'
 import { AlreadyExistComponentException } from '#src/exceptions/AlreadyExistComponentException'
@@ -63,6 +65,10 @@ export class ViewImpl extends Macroable {
   /**
    * Render some raw-edge content with optional data included.
    *
+   * The content is compiled to JavaScript and executed, with access to
+   * everything that the process has. Never use it with a content written by
+   * the users of your application, use "renderSafe" instead.
+   *
    * @example
    * ```ts
    * View.renderRaw('Hello {{ value }}', { value: 'World!' })
@@ -76,6 +82,10 @@ export class ViewImpl extends Macroable {
    * Render some raw-edge content asynchronously with optional
    * data included.
    *
+   * The content is compiled to JavaScript and executed, with access to
+   * everything that the process has. Never use it with a content written by
+   * the users of your application, use "renderSafe" instead.
+   *
    * @example
    * ```ts
    * View.renderRawSync('Hello {{ value }}', { value: 'World!' })
@@ -83,6 +93,97 @@ export class ViewImpl extends Macroable {
    */
   public renderRawSync(content: string, data?: any): string {
     return this.edge.renderRawSync(content, data)
+  }
+
+  /**
+   * Render a template written by a user of your application, as a message
+   * that they save in a form. It has the syntax of Edge, but it is never
+   * compiled to JavaScript: only what is in the list below exists, and
+   * everything else throws a `SafeTemplateException`.
+   *
+   * - **Tags**: `@if`, `@elseif`, `@else`, `@unless` and `@each` (with
+   *   `@else`), as `@each(item in list)` and `@each((item, index) in list)`,
+   *   over a list, a text or an object (`(value, key)`). Any other is
+   *   refused, even the ones registered by "addTag".
+   * - **Output**: `{{ }}` escapes HTML, `{{{ }}}` does not, `{{-- --}}` is a
+   *   comment. `@{{ }}` and `@@if()` are written as they are.
+   * - **Values**: the names of `data` and nothing else (no globals nor the
+   *   properties of "addProperty"), texts, numbers, `true`, `false`, `null`,
+   *   template strings and lists (`['a', 'b']`).
+   * - **Access**: `a.b`, `a?.b`, `a[0]` (only a number written in the
+   *   template) and the `length` of texts and lists.
+   * - **Operators**: `!`, `-`, `+`, `*`, `/`, `%`, `<`, `<=`, `>`, `>=`,
+   *   `==`, `!=`, `===`, `!==`, `&&`, `||`, `??` and `a ? b : c`.
+   * - **Methods of a text**: `toUpperCase`, `toLowerCase`, `trim`,
+   *   `includes`, `startsWith`, `endsWith`, `indexOf`, `slice` and `split`.
+   * - **Methods of a list**: `join`, `includes`, `indexOf`, `slice`, and
+   *   `some` and `every` with `item => expression`.
+   * - **Methods of a date** (an object with `format()` and `isValid()`, as
+   *   the ones of moment and dayjs): `format`. A native `Date` has none.
+   * - **Functions**: `String(value)`.
+   * - **Refused names**, anywhere: `constructor`, `prototype`, `__proto__`,
+   *   `__defineGetter__`, `__defineSetter__`, `__lookupGetter__` and
+   *   `__lookupSetter__`.
+   * - **Limits**: 100.000 characters of template, 100.000 characters of
+   *   output, 100 characters in the format of a date and 1.000.000 steps
+   *   (each expression, and each character or item it goes through).
+   *
+   * What is accepted writes the same as "renderRaw" does: a value that does
+   * not exist is `undefined`, a list is joined by commas, and `==` and `+`
+   * convert the values as JavaScript.
+   *
+   * The data is copied before the render: functions are left out, and an
+   * object with `toJSON()`, as a model, is read by its JSON.
+   *
+   * `{{{ }}}` writes HTML as it is. If the output goes to a page, sanitize it.
+   *
+   * @example
+   * ```ts
+   * View.renderSafe('Hello {{ user.name }}', { user: { name: 'Lenon' } })
+   * ```
+   */
+  public async renderSafe(
+    content: string,
+    data?: Record<string, any>
+  ): Promise<string> {
+    return this.renderSafeSync(content, data)
+  }
+
+  /**
+   * Same as "renderSafe" method but synchronous.
+   *
+   * @example
+   * ```ts
+   * View.renderSafeSync('Hello {{ user.name }}', { user: { name: 'Lenon' } })
+   * ```
+   */
+  public renderSafeSync(content: string, data?: Record<string, any>): string {
+    return new SafeTemplate(content, Object.keys(this.edge.tags)).render(data)
+  }
+
+  /**
+   * Get the problem of a template without rendering it, or `null` if
+   * "renderSafe" accepts it. Use it to validate the template when your user
+   * saves it. A value that is missing in the data is only seen when rendering.
+   *
+   * @example
+   * ```ts
+   * const problem = View.validateSafe('{{ name.repeat(10) }}')
+   *
+   * problem.line // 1
+   * problem.reason // 'forbidden'
+   * problem.subject // 'repeat()'
+   * ```
+   */
+  public validateSafe(content: string): SafeTemplateException | null {
+    try {
+      // eslint-disable-next-line no-new
+      new SafeTemplate(content, Object.keys(this.edge.tags))
+
+      return null
+    } catch (error) {
+      return error
+    }
   }
 
   /**

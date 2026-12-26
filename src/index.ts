@@ -10,3 +10,4 @@
 export * from '#src/facades/View'
 export * from '#src/views/ViewImpl'
 export * from '#src/providers/ViewProvider'
+export * from '#src/exceptions/SafeTemplateException'
