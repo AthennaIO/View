@@ -697,35 +697,56 @@ function renderNode(node: TemplateNode, scope: Scope, run: Run): string {
     return branch ? renderNodes(branch.nodes, scope, run) : ''
   }
 
-  const entries = entriesOf(valueOf(node.list, scope, line, run))
+  const list = valueOf(node.list, scope, line, run)
+  let text: string | null = null
 
-  if (!entries.length) {
-    return renderNodes(node.otherwise, scope, run)
+  for (const [key, item] of entriesOf(list, line, run)) {
+    const values: PlainObject = Object.create(null)
+
+    values[node.item] = item
+
+    if (node.index) {
+      values[node.index] = key
+    }
+
+    text =
+      (text ?? '') + renderNodes(node.nodes, { values, parent: scope }, run)
   }
 
-  return entries
-    .map(([key, item]) => {
-      spend(1, line, run)
-
-      const values: PlainObject = Object.create(null)
-
-      values[node.item] = item
-
-      if (node.index) {
-        values[node.index] = key
-      }
-
-      return renderNodes(node.nodes, { values, parent: scope }, run)
-    })
-    .join('')
+  return text ?? renderNodes(node.otherwise, scope, run)
 }
 
-function entriesOf(list: unknown): Array<[string | number, unknown]> {
+/**
+ * The items of an `@each`, one step each. A list or a text is read in its
+ * place: a copy would stay alive while the loops inside of this one run. The
+ * keys of an object need a copy, so they are all counted before the first.
+ */
+function* entriesOf(
+  list: unknown,
+  line: number,
+  run: Run
+): Generator<[string | number, unknown]> {
   if (Array.isArray(list) || typeof list === 'string') {
-    return [...list].map((item, index) => [index, item])
+    let index = 0
+
+    for (const item of list) {
+      spend(1, line, run)
+
+      yield [index++, item]
+    }
+
+    return
   }
 
-  return isPlain(list) ? Object.entries(list) : []
+  if (isPlain(list)) {
+    const keys = Object.keys(list)
+
+    spend(keys.length, line, run)
+
+    for (const key of keys) {
+      yield [key, list[key]]
+    }
+  }
 }
 
 function written(text: string, line: number, run: Run) {
