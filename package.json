@@ -1,6 +1,6 @@
 {
   "name": "@athenna/view",
-  "version": "5.5.1",
+  "version": "5.5.2",
   "description": "The Athenna template engine. Built on top of Edge.js.",
   "license": "MIT",
   "author": "João Lenon <lenon@athenna.io>",
