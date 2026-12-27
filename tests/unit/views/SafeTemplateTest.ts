@@ -427,4 +427,53 @@ export default class SafeTemplateTest {
       assert.isBelow(performance.now() - startedAt, 3000, template.slice(0, 40))
     }
   }
+
+  @Test()
+  public async shouldNotCopyTheListsThatItGoesThrough({ assert }: Context) {
+    const levels = 40
+    const items = Array.from({ length: 50_000 }, () => 'x')
+    const content = '@each(item in value)\n'.repeat(levels) + '@if(probe.format())\n@end\n' + '@end\n'.repeat(levels)
+
+    for (const value of [items, items.join(''), Object.fromEntries(items.map((item, i) => [`key${i}`, item]))]) {
+      let before = 0
+      let after = 0
+
+      // The text of a date is asked in the deepest level, with every loop open.
+      const probe = {
+        isValid: () => true,
+        valueOf: () => 0,
+        format: () => {
+          after ||= process.memoryUsage().heapUsed
+
+          return ''
+        }
+      }
+
+      before = process.memoryUsage().heapUsed
+
+      assert.throws(() => View.renderSafeSync(content, { value, probe }), SafeTemplateException)
+
+      if (!Array.isArray(value) && typeof value !== 'string') {
+        assert.equal(after, 0, 'the keys of an object are counted before the first one')
+
+        continue
+      }
+
+      assert.isAbove(after, 0)
+      assert.isBelow(after - before, 40_000_000)
+    }
+  }
+
+  @Test()
+  public async shouldGoThroughListsTextsAndObjectsAsRenderRawDoes({ assert }: Context) {
+    const content = '@each((item, index) in value)\n{{ index }}={{ item }}\n@else\nempty\n@end'
+
+    for (const value of [['a', null, 'c'], [], 'a\u{1F600}b', '', { b: 1, a: 2 }, {}, null, 7]) {
+      assert.equal(
+        View.renderSafeSync(content, { value }),
+        View.renderRawSync(content, { value }),
+        JSON.stringify(value)
+      )
+    }
+  }
 }
